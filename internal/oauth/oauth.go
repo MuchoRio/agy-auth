@@ -560,6 +560,7 @@ func parseWindowsCmdShimTarget(script, baseDir string) string {
 		if candidate == "" || strings.Contains(candidate, "%") {
 			continue
 		}
+		candidate = filepath.FromSlash(strings.ReplaceAll(candidate, `\`, `/`))
 		ext := strings.ToLower(filepath.Ext(candidate))
 		if ext != ".exe" && ext != ".cmd" && ext != ".bat" {
 			continue
