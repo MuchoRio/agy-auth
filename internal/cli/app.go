@@ -58,8 +58,11 @@ func New() (*App, error) {
 	if store.Backups != nil {
 		backupDir = store.Backups.Dir
 	}
-	deskMgr := desktop.NewManager("", "", backupDir)
-	deskMgr.SetCodec(store.Vault)
+	var deskMgr *desktop.Manager
+	if !isIsolatedCLIOverride() {
+		deskMgr = desktop.NewManager("", "", backupDir)
+		deskMgr.SetCodec(store.Vault)
+	}
 	usageClient := usage.NewClient(Version)
 	usageClient.OnTokenRefresh = func(token *agy.TokenFile) {
 		persistRefreshedToken(store, token)
@@ -91,6 +94,14 @@ func New() (*App, error) {
 		StdoutFile:       os.Stdout,
 		StderrFile:       os.Stderr,
 	}, nil
+}
+
+func isIsolatedCLIOverride() bool {
+	return os.Getenv("AGY_AUTH_AGY_TOKEN_FILE") != "" &&
+		os.Getenv("AGY_DESKTOP_HOME") == "" &&
+		os.Getenv("AGY_DESKTOP_CONFIG_DIR") == "" &&
+		os.Getenv("AGY_DESKTOP_DATA_DIR") == "" &&
+		os.Getenv("AGY_USER_SCOPE_FILE") == ""
 }
 
 func persistRefreshedToken(store *registry.Store, token *agy.TokenFile) {

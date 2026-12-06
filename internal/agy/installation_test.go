@@ -3,6 +3,7 @@ package agy
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -29,12 +30,14 @@ func TestInstallationIDRoundTrip(t *testing.T) {
 	if string(raw) != got {
 		t.Fatalf("written = %q", raw)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("mode = %o", info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("mode = %o", info.Mode().Perm())
+		}
 	}
 	fresh, err := NewInstallationID()
 	if err != nil {

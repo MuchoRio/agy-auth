@@ -31,7 +31,7 @@ func (a *App) cmdList(args []string) int {
 		if *all {
 			return a.usageFor("list", "list --live cannot be combined with --all")
 		}
-		return a.runLive(liveModeList, false)
+		return a.runLive(liveModeList, false, switchOptions{})
 	}
 	if *all {
 		if *activeOnly {
@@ -65,7 +65,7 @@ func (a *App) cmdList(args []string) int {
 		matched, _ = reg.Match(currentRaw)
 		if matched != nil && !*noSync {
 			if matched.Fingerprint != current.Fingerprint() ||
-				matched.Email != current.Email() ||
+				(current.Email() != "" && matched.Email != current.Email()) ||
 				matched.ProjectID != strings.TrimSpace(current.ProjectID) ||
 				matched.Region != strings.TrimSpace(current.Region) {
 				if _, err := a.Store.Upsert(currentRaw, "", false); err != nil {
@@ -296,11 +296,17 @@ func (a *App) cmdAdd(args []string) int {
 			return a.usageFor("add", "%s", err)
 		}
 	}
+	tgt := strings.ToLower(strings.TrimSpace(*target))
+	switch tgt {
+	case "all", "cli", "desktop":
+	default:
+		return a.usageFor("add", "target must be 'all', 'cli', or 'desktop'")
+	}
 	isGCP := *gcp || strings.TrimSpace(*project) != ""
 	if !isGCP && strings.TrimSpace(*region) != "" {
 		return a.usageFor("add", "--region requires --gcp or --project")
 	}
-	if *target == "desktop" && isGCP {
+	if tgt == "desktop" && isGCP {
 		return a.usageFor("add", "--gcp, --project, and --region cannot be used with --target desktop")
 	}
 
@@ -344,36 +350,44 @@ func (a *App) cmdAdd(args []string) int {
 	if err != nil {
 		return a.registryFailure(err, "could not save the live agy credential")
 	}
-	if *target == "all" || *target == "cli" {
+	if tgt == "all" || tgt == "cli" {
 		if err := a.ensureLiveInstallationID(result.Account.ID, true); err != nil {
 			a.warn("could not set the installation id: %v", err)
 		}
 	}
 
 	desktopCaptured := false
-	if a.Desktop != nil && (*target == "all" || *target == "desktop") {
+	if a.Desktop != nil && (tgt == "all" || tgt == "desktop") {
 		if desktop.HasProfile(a.Desktop.ConfigDir) {
 			if running, pid, _ := a.Desktop.IsRunning(); running {
-				if *target == "desktop" {
+				if tgt == "desktop" {
 					return a.failCode("desktop_running", "Close Antigravity Desktop before running `agy-auth add --target=desktop`.", "Antigravity Desktop is currently running (PID %d)", pid)
 				}
 				a.warn("Antigravity Desktop is currently running (PID %d); skipped desktop profile capture to prevent database corruption", pid)
 			} else if deskEmail := a.Desktop.DetectAccountEmail(); deskEmail != "" && result.Account.Email != "" && !strings.EqualFold(deskEmail, result.Account.Email) {
-				if *target == "desktop" {
-					return a.failCode("state_conflict", "Sign in to the matching account in Antigravity Desktop first.", "Antigravity Desktop profile belongs to %s, which does not match CLI account %s", deskEmail, result.Account.Email)
+				if tgt == "desktop" {
+					return a.failCode("state_conflict", "Sign in to the same account in both Antigravity Desktop and agy CLI before capturing.", "Antigravity Desktop is signed in as %s while agy CLI is signed in as %s", deskEmail, result.Account.Email)
 				}
-				a.warn("Antigravity Desktop profile belongs to %s (CLI account is %s); skipped desktop profile capture to prevent cross-account overwrite", deskEmail, result.Account.Email)
+				a.warn("Antigravity Desktop is signed in as %s while agy CLI is signed in as %s; skipped Desktop profile capture", deskEmail, result.Account.Email)
 			} else if scopeMatched, scopeKnown := a.Desktop.DetectAccountSubjectMatch(result.Account.Subject); deskEmail == "" && scopeKnown && !scopeMatched {
-				if *target == "desktop" {
+				if tgt == "desktop" {
 					return a.failCode("state_conflict", "Sign in to the matching account in Antigravity Desktop first.", "Antigravity credential-user-scope does not match CLI account %s", result.Account.DisplayName())
 				}
 				a.warn("Antigravity credential-user-scope does not match CLI account %s; skipped desktop profile capture to prevent cross-account overwrite", result.Account.DisplayName())
 			} else {
 				deskDest := a.Store.DesktopProfilePath(result.Account.ID)
-				if err := a.Desktop.Snapshot(deskDest); err == nil {
+				if err := a.Desktop.Snapshot(deskDest); err != nil {
+					if tgt == "desktop" {
+						return a.failCode("desktop_snapshot_failed", "Check permissions for Antigravity Desktop's profile directory.", "could not capture Antigravity Desktop profile: %v", err)
+					}
+					a.warn("could not capture Antigravity Desktop profile: %v", err)
+				} else {
 					desktopCaptured = true
 					if err := a.ensureDesktopUpdaterID(result.Account.ID, true, true); err != nil {
 						a.warn("could not set the desktop updater id: %v", err)
+					}
+					if err := a.ensureDesktopInstallationID(result.Account.ID, true); err != nil {
+						a.warn("could not set the desktop installation id: %v", err)
 					}
 					result.Account.HasDesktop = true
 					_ = a.Desktop.WriteUserScope(result.Account.Subject)
@@ -388,12 +402,12 @@ func (a *App) cmdAdd(args []string) int {
 					}
 				}
 			}
-		} else if *target == "desktop" {
+		} else if tgt == "desktop" {
 			return a.failCode("desktop_profile_not_found", "Log in to Antigravity Desktop first.", "no active Antigravity Desktop profile found")
 		} else {
 			_ = a.Desktop.WriteUserScope(result.Account.Subject)
 		}
-	} else if a.Desktop != nil && *target == "cli" {
+	} else if a.Desktop != nil && tgt == "cli" {
 		_ = a.Desktop.WriteUserScope(result.Account.Subject)
 	}
 

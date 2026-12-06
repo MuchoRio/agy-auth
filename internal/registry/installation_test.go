@@ -3,6 +3,7 @@ package registry
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -40,12 +41,14 @@ func TestInstallationIDStoredPerAccount(t *testing.T) {
 	if err != nil || owner != second.Account.ID {
 		t.Fatalf("owner = %s, err = %v", owner, err)
 	}
-	info, err := os.Stat(filepath.Join(store.AccountsDir, first.Account.ID+".installation_id"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("mode = %o", info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(filepath.Join(store.AccountsDir, first.Account.ID+".installation_id"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("mode = %o", info.Mode().Perm())
+		}
 	}
 
 	if err := store.DeleteToken(first.Account.ID); err != nil {

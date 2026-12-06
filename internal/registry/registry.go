@@ -435,6 +435,9 @@ func (s *Store) InstallationOwner(value string) (string, error) {
 	entries, err := os.ReadDir(s.AccountsDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			if info, statErr := os.Stat(s.AccountsDir); statErr == nil && !info.IsDir() {
+				return "", fmt.Errorf("read installation ids: %w", err)
+			}
 			return "", nil
 		}
 		return "", fmt.Errorf("read installation ids: %w", err)
@@ -466,6 +469,10 @@ func (s *Store) InstallationOwner(value string) (string, error) {
 // Keep it equal to desktop.UpdaterIDFile. registry does not import desktop.
 const desktopUpdaterIDFile = ".updaterId"
 
+// desktopInstallationIDFile is the Desktop language_server installation UUID
+// inside a desktop profile. Keep it equal to desktop.InstallationIDFile.
+const desktopInstallationIDFile = "installation_id"
+
 func (s *Store) DesktopUpdaterPath(id string) (string, error) {
 	if err := validateID(id); err != nil {
 		return "", err
@@ -475,21 +482,59 @@ func (s *Store) DesktopUpdaterPath(id string) (string, error) {
 
 // SaveDesktopUpdaterID stores the account's Desktop updater UUID inside its profile directory.
 func (s *Store) SaveDesktopUpdaterID(id, value string) error {
+	return s.saveDesktopUUID(id, desktopUpdaterIDFile, "desktop updater id", value)
+}
+
+// LoadDesktopUpdaterID reads the account's stored Desktop updater UUID.
+func (s *Store) LoadDesktopUpdaterID(id string) (string, error) {
+	return s.loadDesktopUUID(id, desktopUpdaterIDFile)
+}
+
+// DesktopUpdaterOwner reports an account other than skip that already stores value.
+// An empty skip searches every profile. An empty owner with a nil error means no
+// other account has it. A non-nil error means a profile could not be read.
+func (s *Store) DesktopUpdaterOwner(value, skip string) (string, error) {
+	return s.desktopUUIDOwner(desktopUpdaterIDFile, "desktop updater id", value, skip)
+}
+
+func (s *Store) DesktopInstallationPath(id string) (string, error) {
+	if err := validateID(id); err != nil {
+		return "", err
+	}
+	return filepath.Join(s.DesktopDir, id, desktopInstallationIDFile), nil
+}
+
+// SaveDesktopInstallationID stores the account's Desktop language_server installation UUID.
+func (s *Store) SaveDesktopInstallationID(id, value string) error {
+	return s.saveDesktopUUID(id, desktopInstallationIDFile, "desktop installation id", value)
+}
+
+// LoadDesktopInstallationID reads the account's stored Desktop language_server installation UUID.
+func (s *Store) LoadDesktopInstallationID(id string) (string, error) {
+	return s.loadDesktopUUID(id, desktopInstallationIDFile)
+}
+
+// DesktopInstallationOwner reports an account other than skip that already stores value.
+func (s *Store) DesktopInstallationOwner(value, skip string) (string, error) {
+	return s.desktopUUIDOwner(desktopInstallationIDFile, "desktop installation id", value, skip)
+}
+
+func (s *Store) saveDesktopUUID(id, fileName, label, value string) error {
 	value = agy.NormalizeInstallationID(value)
 	if value == "" {
 		return agy.ErrInvalidInstallationID
 	}
-	owner, err := s.DesktopUpdaterOwner(value, id)
+	owner, err := s.desktopUUIDOwner(fileName, label, value, id)
 	if err != nil {
 		return err
 	}
 	if owner != "" {
-		return fmt.Errorf("desktop updater id already belongs to %s", owner)
+		return fmt.Errorf("%s already belongs to %s", label, owner)
 	}
-	path, err := s.DesktopUpdaterPath(id)
-	if err != nil {
+	if err := validateID(id); err != nil {
 		return err
 	}
+	path := filepath.Join(s.DesktopDir, id, fileName)
 	if err := os.MkdirAll(s.DesktopDir, 0o700); err != nil {
 		return fmt.Errorf("create desktop directory: %w", err)
 	}
@@ -499,12 +544,11 @@ func (s *Store) SaveDesktopUpdaterID(id, value string) error {
 	return writeFileAtomic(path, []byte(value), 0o600)
 }
 
-// LoadDesktopUpdaterID reads the account's stored Desktop updater UUID.
-func (s *Store) LoadDesktopUpdaterID(id string) (string, error) {
-	path, err := s.DesktopUpdaterPath(id)
-	if err != nil {
+func (s *Store) loadDesktopUUID(id, fileName string) (string, error) {
+	if err := validateID(id); err != nil {
 		return "", err
 	}
+	path := filepath.Join(s.DesktopDir, id, fileName)
 	value, err := agy.ReadInstallationID(path)
 	if err != nil {
 		if errors.Is(err, agy.ErrInvalidInstallationID) {
@@ -515,10 +559,7 @@ func (s *Store) LoadDesktopUpdaterID(id string) (string, error) {
 	return value, nil
 }
 
-// DesktopUpdaterOwner reports an account other than skip that already stores value.
-// An empty skip searches every profile. An empty owner with a nil error means no
-// other account has it. A non-nil error means a profile could not be read.
-func (s *Store) DesktopUpdaterOwner(value, skip string) (string, error) {
+func (s *Store) desktopUUIDOwner(fileName, label, value, skip string) (string, error) {
 	value = agy.NormalizeInstallationID(value)
 	if value == "" {
 		return "", agy.ErrInvalidInstallationID
@@ -526,9 +567,12 @@ func (s *Store) DesktopUpdaterOwner(value, skip string) (string, error) {
 	entries, err := os.ReadDir(s.DesktopDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			if info, statErr := os.Stat(s.DesktopDir); statErr == nil && !info.IsDir() {
+				return "", fmt.Errorf("read %ss: %w", label, err)
+			}
 			return "", nil
 		}
-		return "", fmt.Errorf("read desktop updater ids: %w", err)
+		return "", fmt.Errorf("read %ss: %w", label, err)
 	}
 	for _, entry := range entries {
 		if !entry.IsDir() {
@@ -538,12 +582,12 @@ func (s *Store) DesktopUpdaterOwner(value, skip string) (string, error) {
 		if id == skip || validateID(id) != nil {
 			continue
 		}
-		stored, err := agy.ReadInstallationID(filepath.Join(s.DesktopDir, id, desktopUpdaterIDFile))
+		stored, err := agy.ReadInstallationID(filepath.Join(s.DesktopDir, id, fileName))
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, agy.ErrInvalidInstallationID) {
 			continue
 		}
 		if err != nil {
-			return "", fmt.Errorf("read desktop updater id for %s: %w", id, err)
+			return "", fmt.Errorf("read %s for %s: %w", label, id, err)
 		}
 		if stored == value {
 			return id, nil
@@ -709,7 +753,7 @@ func (s *Store) Upsert(raw []byte, alias string, activate bool) (UpsertResult, e
 		}
 		previousActive := reg.Active
 
-		index := findAccountIndex(reg, id, claims.Subject, fingerprint, tf.AuthMethod, projectID)
+		index := findAccountIndex(reg, id, claims.Subject, fingerprint, email, tf.AuthMethod, projectID)
 		now := time.Now().UTC()
 		created := index < 0
 		if created {
@@ -785,7 +829,8 @@ func (s *Store) Upsert(raw []byte, alias string, activate bool) (UpsertResult, e
 }
 
 // Match finds the stored account that corresponds to a live credential
-// document, preferring the stable Google subject over the refresh token.
+// document, preferring the stable Google subject over the refresh token
+// and falling back to a unique matching email within the same scope.
 func (r *Registry) Match(raw []byte) (*Account, error) {
 	tf, err := agy.ParseTokenFile(raw)
 	if err != nil {
@@ -797,38 +842,11 @@ func (r *Registry) Match(raw []byte) (*Account, error) {
 	projectID := strings.TrimSpace(tf.ProjectID)
 	id := accountIDFor(claims.Subject, fingerprint, tf.AuthMethod, projectID)
 
-	for i := range r.Accounts {
-		if r.Accounts[i].ID == id {
-			return &r.Accounts[i], nil
-		}
+	index := findAccountIndex(r, id, claims.Subject, fingerprint, email, tf.AuthMethod, projectID)
+	if index < 0 {
+		return nil, nil
 	}
-	if claims.Subject != "" {
-		for i := range r.Accounts {
-			if r.Accounts[i].Subject == claims.Subject && r.Accounts[i].SameScope(tf.AuthMethod, projectID) {
-				return &r.Accounts[i], nil
-			}
-		}
-	}
-	if fingerprint != "" {
-		for i := range r.Accounts {
-			if r.Accounts[i].Fingerprint == fingerprint && r.Accounts[i].SameScope(tf.AuthMethod, projectID) {
-				return &r.Accounts[i], nil
-			}
-		}
-	}
-	if email != "" {
-		var match *Account
-		for i := range r.Accounts {
-			if strings.EqualFold(r.Accounts[i].Email, email) && r.Accounts[i].SameScope(tf.AuthMethod, projectID) {
-				if match != nil {
-					return nil, nil
-				}
-				match = &r.Accounts[i]
-			}
-		}
-		return match, nil
-	}
-	return nil, nil
+	return &r.Accounts[index], nil
 }
 
 // SameScope reports whether the account matches authMethod and projectID.
@@ -1053,21 +1071,43 @@ func accountIDFor(subject, fingerprint, authMethod, projectID string) string {
 	return "acct_" + hex.EncodeToString(sum[:])[:10]
 }
 
-func findAccountIndex(reg *Registry, id, subject, fingerprint, authMethod, projectID string) int {
+func findAccountIndex(reg *Registry, id, subject, fingerprint, email, authMethod, projectID string) int {
 	for i := range reg.Accounts {
 		if reg.Accounts[i].ID == id {
 			return i
 		}
 	}
-	for i := range reg.Accounts {
-		if subject != "" && reg.Accounts[i].Subject == subject && reg.Accounts[i].SameScope(authMethod, projectID) {
-			return i
+	if subject != "" {
+		for i := range reg.Accounts {
+			if reg.Accounts[i].Subject == subject && reg.Accounts[i].SameScope(authMethod, projectID) {
+				return i
+			}
 		}
 	}
-	for i := range reg.Accounts {
-		if fingerprint != "" && reg.Accounts[i].Fingerprint == fingerprint && reg.Accounts[i].SameScope(authMethod, projectID) {
-			return i
+	if fingerprint != "" {
+		for i := range reg.Accounts {
+			if reg.Accounts[i].Fingerprint == fingerprint && reg.Accounts[i].SameScope(authMethod, projectID) {
+				return i
+			}
 		}
+	}
+	if email != "" {
+		match := -1
+		for i := range reg.Accounts {
+			account := reg.Accounts[i]
+			if !strings.EqualFold(account.Email, email) || !account.SameScope(authMethod, projectID) {
+				continue
+			}
+			// Never merge two credentials that carry different non-empty subjects.
+			if subject != "" && account.Subject != "" && account.Subject != subject {
+				continue
+			}
+			if match >= 0 {
+				return -1
+			}
+			match = i
+		}
+		return match
 	}
 	return -1
 }

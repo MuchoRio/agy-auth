@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -97,12 +98,14 @@ func TestSwitchMintsAndRestoresInstallationID(t *testing.T) {
 	if got := readTestFile(t, livePath); got != original {
 		t.Fatalf("live id after switch back = %s", got)
 	}
-	info, err := os.Stat(livePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("live installation id mode = %o", info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(livePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("live installation id mode = %o", info.Mode().Perm())
+		}
 	}
 }
 
