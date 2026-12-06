@@ -4,6 +4,25 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-06
+
+### Added
+
+- Integrated upstream `fikrilal/agy-auth` `v0.5.1`-`v0.5.3` unified CLI and Antigravity Desktop 2.x switching:
+  - Mirrored active credentials to Desktop's standalone fallback token (`~/.gemini/jetski-standalone-oauth-token`, configurable via `AGY_AUTH_DESKTOP_TOKEN_FILE`) during unified switches and cleaned it up on `remove --logout`.
+  - Synchronized Desktop `DataDir` (`~/.gemini/antigravity/installation_id`, `AGY_DESKTOP_DATA_DIR`), cleared stale `credential-user-scope`, and updated `app_storage.json` onboarding metadata (`agy.onboarding.lastLoginUsername` and `agy.onboarding.lastLoginIsGcpTos`) when switching or logging into accounts without a Desktop profile snapshot.
+  - Added `--relaunch` and `--close-desktop` flags to `agy-auth login`, forwarded `--target`, `--relaunch`, and `--close-desktop` in `agy-auth switch --live`, and exposed Desktop paths and last-login email in `path` and `status`.
+  - Added `AGY_AUTH_AGY_PATH` override and automatic unwrapping of `#!` wrapper scripts (e.g., Homebrew Cask wrappers), symlinks, and Windows `.cmd`/`.bat` shims during OAuth client discovery.
+- Extended cross-platform Desktop process lifecycle with main-ahead-of-child ordering (`language_server` + helpers), macOS `.app` LaunchServices relaunch (`open -a`), and Windows `Antigravity.exe` / `Antigravity IDE.exe` detection.
+
+### Fixed
+
+- Deduplicated accounts in `Store.Upsert` and `Registry.Match` using unique email + scope fallback when `agy` rotates a refresh token without `id_token` (preserving distinct Google subjects and Consumer/GCP scopes).
+- Propagated `oauth.ErrClientDiscovery` through `usage` token refresh errors (`%w`) so `agy-auth usage` surfaces actionable `AGY_AUTH_AGY_PATH` hints.
+- Fixed Windows anonymous pipe readiness polling in `internal/cli/poll_windows.go` via `PeekNamedPipe` so `readKeyEvents` exits promptly when stopped instead of blocking on empty pipes.
+- Fixed `InstallationOwner` and `desktopUUIDOwner` on Windows so non-directory blocker files fail explicitly instead of being masked by `os.ErrNotExist`.
+- Preserved large integers in `SyncAppStorage` via `json.NewDecoder.UseNumber()` and guarded Unix-only `0600` mode assertions in cross-platform tests.
+
 ## [0.5.1] - 2026-11-14
 
 ### Changed

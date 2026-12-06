@@ -18,7 +18,7 @@ import (
 	"golang.org/x/term"
 )
 
-var Version = "0.5.1"
+var Version = "0.6.0"
 
 type App struct {
 	In               io.Reader
