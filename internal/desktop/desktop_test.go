@@ -569,7 +569,7 @@ func TestParseDarwinProcessesScopedByAppBundle(t *testing.T) {
  6269 /Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone
 `
 	gotApp := parseDarwinProcesses(combined, "/Applications/Antigravity.app/Contents/MacOS/Antigravity", 999)
-	wantApp := []int{6188, 6269, 6229}
+	wantApp := []int{6188, 6229, 6269}
 	if !reflect.DeepEqual(gotApp, wantApp) {
 		t.Fatalf("parseDarwinProcesses(App) = %v, want %v", gotApp, wantApp)
 	}
