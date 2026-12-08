@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-08
+
+### Fixed
+
+- Disambiguated Antigravity Desktop (`Antigravity.app` 2.x Electron Hub) from `Antigravity IDE.app` (VS Code fork with `User/globalStorage/state.vscdb`) in `DefaultConfigDir()` and `DefaultBinaryPath()`, preventing stale `Antigravity IDE` Chromium artifacts from shadowing `Antigravity`.
+- Scoped macOS `.app` process detection (`parseDarwinProcesses` and `matchDesktopProcessLine`) to the configured app bundle so lifecycle operations on `Antigravity.app` never terminate `Antigravity IDE.app` (or vice versa).
+- Added support for Antigravity `2.14.0+` `jetski.onboarding.lastLoginUsername` and `jetski.onboarding.lastLoginIsGcpTos` keys alongside `agy.onboarding.*` in `LastLoginEmail`, `DetectAccountEmail`, and `SyncAppStorage`.
+
 ## [0.6.0] - 2026-12-06
 
 ### Added
