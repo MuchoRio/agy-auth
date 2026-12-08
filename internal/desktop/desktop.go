@@ -46,6 +46,9 @@ const (
 	appStorageFileName         = "app_storage.json"
 	appStorageLastLoginUserKey = "agy.onboarding.lastLoginUsername"
 	appStorageLastLoginGCPKey  = "agy.onboarding.lastLoginIsGcpTos"
+	jetskiLastLoginUserKey     = "jetski.onboarding.lastLoginUsername"
+	jetskiLastLoginGCPKey      = "jetski.onboarding.lastLoginIsGcpTos"
+	vscodeGlobalStateRel       = "User/globalStorage/state.vscdb"
 )
 
 // AuthFiles are the specific authentication and identity state files in
@@ -130,6 +133,26 @@ func NewManager(configDir string, binPath string, backupDir string) *Manager {
 	}
 }
 
+func hasDesktopHubProfile(dir string) bool {
+	if dir == "" {
+		return false
+	}
+	for _, marker := range []string{appStorageFileName, ScopeFileName} {
+		if _, err := os.Stat(filepath.Join(dir, marker)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func isVSCodeForkProfile(dir string) bool {
+	if dir == "" || hasDesktopHubProfile(dir) {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(vscodeGlobalStateRel)))
+	return err == nil
+}
+
 // DefaultConfigDir resolves the Antigravity Electron userData directory.
 func DefaultConfigDir() string {
 	if env := os.Getenv("AGY_DESKTOP_HOME"); env != "" {
@@ -143,16 +166,28 @@ func DefaultConfigDir() string {
 		home, _ := os.UserHomeDir()
 		base = filepath.Join(home, ".config")
 	}
+	return resolveDesktopConfigDir(base)
+}
+
+func resolveDesktopConfigDir(base string) string {
 	ideDir := filepath.Join(base, "Antigravity IDE")
 	legacyDir := filepath.Join(base, "Antigravity")
-	if HasProfile(ideDir) {
+	if hasDesktopHubProfile(legacyDir) {
+		return legacyDir
+	}
+	if hasDesktopHubProfile(ideDir) {
 		return ideDir
 	}
 	if HasProfile(legacyDir) {
 		return legacyDir
 	}
-	if _, err := os.Stat(ideDir); err == nil {
+	if HasProfile(ideDir) && !isVSCodeForkProfile(ideDir) {
 		return ideDir
+	}
+	if !isVSCodeForkProfile(ideDir) {
+		if _, err := os.Stat(ideDir); err == nil {
+			return ideDir
+		}
 	}
 	return legacyDir
 }
@@ -256,6 +291,29 @@ func (m *Manager) DetectAccountSubjectMatch(subject string) (matched bool, known
 	return strings.EqualFold(live, expected), true
 }
 
+func darwinBinaryCandidates(home string, preferIDE bool) []string {
+	appCandidates := []string{
+		"/Applications/Antigravity.app/Contents/MacOS/Antigravity",
+	}
+	ideCandidates := []string{
+		"/Applications/Antigravity IDE.app/Contents/MacOS/Electron",
+		"/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE",
+	}
+	if home != "" {
+		appCandidates = append(appCandidates,
+			filepath.Join(home, "Applications", "Antigravity.app", "Contents", "MacOS", "Antigravity"),
+		)
+		ideCandidates = append(ideCandidates,
+			filepath.Join(home, "Applications", "Antigravity IDE.app", "Contents", "MacOS", "Electron"),
+			filepath.Join(home, "Applications", "Antigravity IDE.app", "Contents", "MacOS", "Antigravity IDE"),
+		)
+	}
+	if preferIDE {
+		return append(ideCandidates, appCandidates...)
+	}
+	return append(appCandidates, ideCandidates...)
+}
+
 // DefaultBinaryPath resolves the installed Antigravity desktop executable.
 func DefaultBinaryPath() string {
 	if env := os.Getenv("AGY_DESKTOP_BIN"); env != "" {
@@ -264,17 +322,8 @@ func DefaultBinaryPath() string {
 	switch runtime.GOOS {
 	case "darwin":
 		home, _ := os.UserHomeDir()
-		candidates := []string{
-			"/Applications/Antigravity IDE.app/Contents/MacOS/Electron",
-			"/Applications/Antigravity IDE.app/Contents/MacOS/Antigravity IDE",
-			"/Applications/Antigravity.app/Contents/MacOS/Antigravity",
-		}
-		if home != "" {
-			candidates = append(candidates,
-				filepath.Join(home, "Applications", "Antigravity IDE.app", "Contents", "MacOS", "Electron"),
-				filepath.Join(home, "Applications", "Antigravity.app", "Contents", "MacOS", "Antigravity"),
-			)
-		}
+		preferIDE := filepath.Base(DefaultConfigDir()) == "Antigravity IDE"
+		candidates := darwinBinaryCandidates(home, preferIDE)
 		for _, c := range candidates {
 			if _, err := os.Stat(c); err == nil {
 				return c
@@ -338,8 +387,12 @@ func LastLoginEmail(configDir string) string {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return ""
 	}
-	value, _ := doc[appStorageLastLoginUserKey].(string)
-	return strings.TrimSpace(value)
+	for _, key := range []string{jetskiLastLoginUserKey, appStorageLastLoginUserKey} {
+		if value, _ := doc[key].(string); strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
 }
 
 // SyncAppStorage updates onboarding last-login metadata inside an existing
@@ -373,12 +426,14 @@ func (m *Manager) SyncAppStorage(email string, isGCP bool) error {
 	}
 	if trimmedEmail := strings.TrimSpace(email); trimmedEmail != "" {
 		doc[appStorageLastLoginUserKey] = trimmedEmail
+		doc[jetskiLastLoginUserKey] = trimmedEmail
 	}
+	gcpVal := "false"
 	if isGCP {
-		doc[appStorageLastLoginGCPKey] = "true"
-	} else {
-		doc[appStorageLastLoginGCPKey] = "false"
+		gcpVal = "true"
 	}
+	doc[appStorageLastLoginGCPKey] = gcpVal
+	doc[jetskiLastLoginGCPKey] = gcpVal
 	out, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode %s: %w", appStorageFileName, err)
@@ -449,7 +504,7 @@ func (m *Manager) DetectAccountEmail() string {
 }
 
 func extractEmailFromMap(doc map[string]any) string {
-	for _, key := range []string{appStorageLastLoginUserKey, "email", "userEmail", "accountEmail", "lastLoginUsername", "username", "user", "account"} {
+	for _, key := range []string{jetskiLastLoginUserKey, appStorageLastLoginUserKey, "email", "userEmail", "accountEmail", "lastLoginUsername", "username", "user", "account"} {
 		val, ok := doc[key]
 		if !ok {
 			continue
@@ -1012,12 +1067,35 @@ func parseDarwinProcesses(output, binPath string, selfPID int) []int {
 	return append(mainPIDs, childPIDs...)
 }
 
+func darwinBundleFamily(raw string) string {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	switch {
+	case strings.Contains(lower, "/antigravity ide.app/") || strings.HasSuffix(lower, "/antigravity ide.app") || strings.HasPrefix(lower, "antigravity ide.app/"):
+		return "antigravity-ide"
+	case strings.Contains(lower, "/antigravity.app/") || strings.HasSuffix(lower, "/antigravity.app") || strings.HasPrefix(lower, "antigravity.app/"):
+		return "antigravity"
+	default:
+		return ""
+	}
+}
+
+func darwinBundleMatchesTarget(candidate, target string) bool {
+	want := darwinBundleFamily(target)
+	if want == "" {
+		return true
+	}
+	return darwinBundleFamily(candidate) == want
+}
+
 func isDarwinMainProcess(lowerArgs, lowerBin string, isHelperFlag bool) bool {
 	if isHelperFlag || strings.Contains(lowerArgs, "--hub") {
 		return false
 	}
 	if lowerBin != "" && hasExecutablePrefix(lowerArgs, lowerBin) {
 		return true
+	}
+	if !darwinBundleMatchesTarget(lowerArgs, lowerBin) {
+		return false
 	}
 	for _, suffix := range []string{
 		"/antigravity.app/contents/macos/antigravity",
@@ -1043,6 +1121,9 @@ func isDarwinMainProcess(lowerArgs, lowerBin string, isHelperFlag bool) bool {
 func isDarwinChildProcess(lowerArgs, bundlePrefix string) bool {
 	if bundlePrefix != "" && strings.HasPrefix(lowerArgs, bundlePrefix) {
 		return true
+	}
+	if !darwinBundleMatchesTarget(lowerArgs, bundlePrefix) {
+		return false
 	}
 	for _, marker := range []string{
 		"/antigravity.app/contents/frameworks/antigravity helper",
@@ -1198,6 +1279,9 @@ func matchDesktopProcessLine(line string, selfPID int, configuredBin string) (in
 	if configuredBin != "" && configuredBin != "/bin/echo" {
 		if exePart == configuredBin || strings.HasPrefix(args, configuredBin+" ") {
 			return pid, true
+		}
+		if !darwinBundleMatchesTarget(args, configuredBin) {
+			return 0, false
 		}
 	}
 	for _, macAppSuffix := range []string{

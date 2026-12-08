@@ -485,3 +485,146 @@ func TestScopeFileAndSyncAppStorage(t *testing.T) {
 		t.Fatalf("restored scope = %q, err = %v", string(restoredScope), err)
 	}
 }
+
+func TestResolveDesktopConfigDirAndDarwinBinaryCandidates(t *testing.T) {
+	t.Run("prefers Antigravity app over VS Code IDE fork", func(t *testing.T) {
+		base := t.TempDir()
+		ideDir := filepath.Join(base, "Antigravity IDE")
+		appDir := filepath.Join(base, "Antigravity")
+		if err := os.MkdirAll(filepath.Join(ideDir, "User", "globalStorage"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(ideDir, "User", "globalStorage", "state.vscdb"), []byte("sqlite"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(ideDir, "Cookies"), []byte("stale-cookies"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(appDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(appDir, "app_storage.json"), []byte(`{}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := resolveDesktopConfigDir(base); got != appDir {
+			t.Fatalf("resolveDesktopConfigDir = %q, want %q", got, appDir)
+		}
+	})
+
+	t.Run("ignores VS Code IDE dir even before Antigravity dir exists", func(t *testing.T) {
+		base := t.TempDir()
+		ideDir := filepath.Join(base, "Antigravity IDE")
+		appDir := filepath.Join(base, "Antigravity")
+		if err := os.MkdirAll(filepath.Join(ideDir, "User", "globalStorage"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(ideDir, "User", "globalStorage", "state.vscdb"), []byte("sqlite"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(ideDir, "Cookies"), []byte("stale-cookies"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := resolveDesktopConfigDir(base); got != appDir {
+			t.Fatalf("resolveDesktopConfigDir = %q, want %q", got, appDir)
+		}
+	})
+
+	t.Run("keeps legacy Electron IDE profile when no VS Code state exists", func(t *testing.T) {
+		base := t.TempDir()
+		ideDir := filepath.Join(base, "Antigravity IDE")
+		if err := os.MkdirAll(ideDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(ideDir, "Cookies"), []byte("electron-cookies"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := resolveDesktopConfigDir(base); got != ideDir {
+			t.Fatalf("resolveDesktopConfigDir = %q, want %q", got, ideDir)
+		}
+	})
+
+	t.Run("binary candidate priority follows config flavor", func(t *testing.T) {
+		appFirst := darwinBinaryCandidates("/Users/test", false)
+		if len(appFirst) == 0 || appFirst[0] != "/Applications/Antigravity.app/Contents/MacOS/Antigravity" {
+			t.Fatalf("darwinBinaryCandidates(false) = %v", appFirst)
+		}
+		ideFirst := darwinBinaryCandidates("/Users/test", true)
+		if len(ideFirst) == 0 || ideFirst[0] != "/Applications/Antigravity IDE.app/Contents/MacOS/Electron" {
+			t.Fatalf("darwinBinaryCandidates(true) = %v", ideFirst)
+		}
+	})
+}
+
+func TestParseDarwinProcessesScopedByAppBundle(t *testing.T) {
+	combined := `
+ 6122 /Applications/Antigravity IDE.app/Contents/MacOS/Electron
+48216 /Applications/Antigravity IDE.app/Contents/Resources/app/node_modules/@antigravity-ai/cli/bin/darwin-arm64/agy --hub
+48500 /Applications/Antigravity IDE.app/Contents/Frameworks/Antigravity IDE Helper.app/Contents/MacOS/Antigravity IDE Helper --type=renderer
+48600 /Applications/Antigravity IDE.app/Contents/Resources/bin/language_server --standalone
+ 6188 /Applications/Antigravity.app/Contents/MacOS/Antigravity
+ 6229 /Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper --type=gpu-process
+ 6269 /Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone
+`
+	gotApp := parseDarwinProcesses(combined, "/Applications/Antigravity.app/Contents/MacOS/Antigravity", 999)
+	wantApp := []int{6188, 6269, 6229}
+	if !reflect.DeepEqual(gotApp, wantApp) {
+		t.Fatalf("parseDarwinProcesses(App) = %v, want %v", gotApp, wantApp)
+	}
+
+	gotIDE := parseDarwinProcesses(combined, "/Applications/Antigravity IDE.app/Contents/MacOS/Electron", 999)
+	wantIDE := []int{6122, 48216, 48500, 48600}
+	if !reflect.DeepEqual(gotIDE, wantIDE) {
+		t.Fatalf("parseDarwinProcesses(IDE) = %v, want %v", gotIDE, wantIDE)
+	}
+
+	if pid, ok := matchDesktopProcessLine("6122 /Applications/Antigravity IDE.app/Contents/MacOS/Electron", 999, "/Applications/Antigravity.app/Contents/MacOS/Antigravity"); ok {
+		t.Fatalf("expected IDE process ignored when App binary configured, got pid %d", pid)
+	}
+	if pid, ok := matchDesktopProcessLine("6188 /Applications/Antigravity.app/Contents/MacOS/Antigravity", 999, "/Applications/Antigravity IDE.app/Contents/MacOS/Electron"); ok {
+		t.Fatalf("expected App process ignored when IDE binary configured, got pid %d", pid)
+	}
+}
+
+func TestSyncAppStorageJetskiKeys(t *testing.T) {
+	configDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(configDir, "app_storage.json"), []byte(`{"jetski.onboarding.lastLoginUsername":"jetski-old@example.com","jetski.onboarding.lastLoginIsGcpTos":"false","jetski.fontSize":15}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := LastLoginEmail(configDir); got != "jetski-old@example.com" {
+		t.Fatalf("LastLoginEmail = %q, want jetski-old@example.com", got)
+	}
+
+	mgr := NewManager(configDir, "", "")
+	if got := mgr.DetectAccountEmail(); got != "jetski-old@example.com" {
+		t.Fatalf("DetectAccountEmail = %q, want jetski-old@example.com", got)
+	}
+
+	if err := mgr.SyncAppStorage("jetski-new@example.com", true); err != nil {
+		t.Fatalf("SyncAppStorage: %v", err)
+	}
+	if got := LastLoginEmail(configDir); got != "jetski-new@example.com" {
+		t.Fatalf("updated LastLoginEmail = %q, want jetski-new@example.com", got)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(configDir, "app_storage.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc["jetski.onboarding.lastLoginUsername"] != "jetski-new@example.com" {
+		t.Errorf("jetski.onboarding.lastLoginUsername = %v", doc["jetski.onboarding.lastLoginUsername"])
+	}
+	if doc["jetski.onboarding.lastLoginIsGcpTos"] != "true" {
+		t.Errorf("jetski.onboarding.lastLoginIsGcpTos = %#v, want \"true\"", doc["jetski.onboarding.lastLoginIsGcpTos"])
+	}
+	if doc["jetski.fontSize"] != float64(15) {
+		t.Errorf("jetski.fontSize clobbered: %#v", doc["jetski.fontSize"])
+	}
+}
