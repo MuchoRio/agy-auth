@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-21
+
+### Fixed
+
+- Integrated upstream `fikrilal/agy-auth` `v0.5.4` improvements while preserving all fork Desktop/IDE, vault, and `rotate` capabilities:
+  - Fixed quota lookups returning `forbidden` (HTTP 403) on Free-tier consumer accounts by using the resolved `cloudaicompanionProject` returned by `loadCodeAssist` (such as `aicode-consumers`) for `retrieveUserQuotaSummary` and `retrieveUserQuota`.
+  - Added unified OAuth credential (`"unified": true`) preservation (`TokenFile.NativeCredential`) and isolated native quota lookups via `agy usage --json` in a private temporary home with environment isolation, identity verification, bounded timeouts, and automatic cleanup.
+  - Added lazy macOS Keychain slot detection (`antigravity-unified` when present, with `AGY_AUTH_UNIFIED=1|0` override and one-shot probe caching) and unified `Storage.KeyringAccount()` reporting across `path`, `status`, and keyring operations, plus `keyring.ErrNotFound` mapping in `readKeyring()`.
+  - Preferred the live active credential across `list`, `usage`, `usage --all`, `rotate`, and `--live`, preserved stale `FullCache` fallback on `FetchFull` errors, added context cancellation for `--live` background refreshes, and surfaced actionable `AGY_AUTH_AGY_PATH` hints on `usage.ErrUnavailable`.
+
 ## [0.6.1] - 2026-12-08
 
 ### Fixed
