@@ -179,6 +179,10 @@ func DefaultUserAgent(version string) string {
 }
 
 func (c *Client) Fetch(ctx context.Context, _ string, token *agy.TokenFile) (Snapshot, error) {
+	if token != nil && token.Unified {
+		groups, err := c.fetchNativeGroups(ctx, token)
+		return nativeSnapshot(groups, token), err
+	}
 	accessToken, err := c.accessToken(ctx, token)
 	if err != nil {
 		return Snapshot{}, err
@@ -202,6 +206,13 @@ func (c *Client) Fetch(ctx context.Context, _ string, token *agy.TokenFile) (Sna
 }
 
 func (c *Client) FetchFull(ctx context.Context, _ string, token *agy.TokenFile) (Full, error) {
+	if token != nil && token.Unified {
+		groups, err := c.fetchNativeGroups(ctx, token)
+		if err != nil {
+			return Full{Snapshot: nativeSnapshot(Groups{}, token)}, err
+		}
+		return Full{Snapshot: nativeSnapshot(groups, token), Groups: groups}, nil
+	}
 	accessToken, err := c.accessToken(ctx, token)
 	if err != nil {
 		return Full{}, err
@@ -328,6 +339,9 @@ func (c *Client) loadCodeAssist(ctx context.Context, accessToken string, token *
 	}
 	if status < http.StatusOK || status > 299 {
 		return project, codeAssistResponse{}, statusError(status)
+	}
+	if resolved := strings.TrimSpace(assist.CloudAICompanionProject); resolved != "" {
+		project = resolved
 	}
 	return project, assist, nil
 }

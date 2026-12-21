@@ -21,8 +21,8 @@ const (
 )
 
 // TokenFile mirrors the JSON document Antigravity CLI stores in the OS keyring
-// (service "gemini", account "antigravity") and in the file fallback at
-// ~/.gemini/antigravity-cli/antigravity-oauth-token.
+// (service "gemini", account "antigravity" or "antigravity-unified") and in the
+// file fallback at ~/.gemini/antigravity-cli/antigravity-oauth-token.
 type TokenFile struct {
 	Token            Token                      `json:"token"`
 	AuthMethod       string                     `json:"auth_method"`
@@ -35,7 +35,10 @@ type TokenFile struct {
 	UserTier         string                     `json:"user_tier,omitempty"`
 	TierDisplayName  string                     `json:"tier_display_name,omitempty"`
 	WriterID         string                     `json:"writer_id,omitempty"`
+	Unified          bool                       `json:"unified,omitempty"`
 	Extra            map[string]json.RawMessage `json:"-"`
+
+	raw json.RawMessage
 }
 
 type Token struct {
@@ -58,6 +61,7 @@ type tokenFileAlias struct {
 	UserTier         string `json:"user_tier,omitempty"`
 	TierDisplayName  string `json:"tier_display_name,omitempty"`
 	WriterID         string `json:"writer_id,omitempty"`
+	Unified          bool   `json:"unified,omitempty"`
 }
 
 type tokenAlias struct {
@@ -79,6 +83,7 @@ var knownTokenFileKeys = []string{
 	"user_tier",
 	"tier_display_name",
 	"writer_id",
+	"unified",
 }
 
 func (t *TokenFile) UnmarshalJSON(data []byte) error {
@@ -107,6 +112,7 @@ func (t *TokenFile) UnmarshalJSON(data []byte) error {
 	t.UserTier = base.UserTier
 	t.TierDisplayName = base.TierDisplayName
 	t.WriterID = base.WriterID
+	t.Unified = base.Unified
 	t.Extra = rawMap
 	return nil
 }
@@ -124,6 +130,7 @@ func (t TokenFile) MarshalJSON() ([]byte, error) {
 		UserTier:         t.UserTier,
 		TierDisplayName:  t.TierDisplayName,
 		WriterID:         t.WriterID,
+		Unified:          t.Unified,
 	}
 	if len(t.Extra) == 0 {
 		return json.Marshal(alias)
@@ -143,6 +150,9 @@ func (t TokenFile) MarshalJSON() ([]byte, error) {
 	setIfNotEmpty(merged, "user_tier", t.UserTier)
 	setIfNotEmpty(merged, "tier_display_name", t.TierDisplayName)
 	setIfNotEmpty(merged, "writer_id", t.WriterID)
+	if t.Unified {
+		merged["unified"] = true
+	}
 	return json.Marshal(merged)
 }
 
@@ -221,7 +231,20 @@ func ParseTokenFile(raw []byte) (*TokenFile, error) {
 	if tf.Token.AccessToken == "" && tf.Token.RefreshToken == "" {
 		return nil, errors.New("credential document has neither access_token nor refresh_token")
 	}
+	tf.raw = append(json.RawMessage(nil), raw...)
 	return &tf, nil
+}
+
+// NativeCredential returns a copy of the original credential JSON when parsed
+// from raw bytes, preserving fields understood by newer versions of agy.
+func (t *TokenFile) NativeCredential() ([]byte, error) {
+	if t == nil {
+		return nil, errors.New("credential document is nil")
+	}
+	if len(t.raw) > 0 {
+		return append([]byte(nil), t.raw...), nil
+	}
+	return json.Marshal(t)
 }
 
 func ValidateProjectID(projectID string) (string, error) {

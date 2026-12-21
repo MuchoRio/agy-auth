@@ -30,6 +30,7 @@ Use the next number. Statuses: `Proposed`, `Accepted`, `Superseded`, `Deprecated
 | [0005](0005-per-account-installation-id.md) | Accepted | Keep a CLI installation id per account next to its stored snapshot |
 | [0006](0006-per-account-desktop-updater-id.md) | Accepted | Keep a Desktop updater id per account inside its stored profile |
 | [0007](0007-gcp-paygo-accounts.md) | Accepted | Support Google Cloud Project (Pay As You Go) accounts alongside consumer accounts |
+| [0008](0008-macos-keyring-selection.md) | Accepted | Detect the unified macOS Keychain item with an explicit override |
 
 ## Template
 

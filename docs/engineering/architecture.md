@@ -49,7 +49,7 @@ agy credential (OS keyring or file)
 keyring + file mirror -> restart agy
 ```
 
-- Keyring item: service `gemini`, account `antigravity` (and `agy-auth` / `snapshot-key` for the AES-256-GCM vault key).
+- Keyring item: service `gemini`, account `antigravity` (or `antigravity-unified` on macOS when present / `AGY_AUTH_UNIFIED=1`; plus `agy-auth` / `snapshot-key` for the AES-256-GCM vault key).
 - File fallback: `~/.gemini/antigravity-cli/antigravity-oauth-token` ( preserving unknown JSON fields via `Extra` round-tripping).
 - `internal/agy/storage.go` is the only place that talks to the `gemini`/`antigravity` keyring entry; `internal/agy/snapshot.go` manages `SnapshotVault`, refuses to generate a replacement key when encrypted files already exist on disk, and recovers stale `encryption.key.lock` directories (`>10s`).
 - Credential, registry, export, and update-cache writes use atomic temp-file + rename helpers with `0600`/`0700` permissions; registry mutations are serialized via `.registry.lock`.
