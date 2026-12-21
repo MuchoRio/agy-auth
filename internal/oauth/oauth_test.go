@@ -414,6 +414,9 @@ func TestRefreshForMethodNoCrossClientFallback(t *testing.T) {
 
 func TestResolveAgyBinaryPathUnwrapsHomebrewAndShellWrappers(t *testing.T) {
 	dir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
 	realBin := filepath.Join(dir, "Caskroom", "antigravity-cli", "1.5.14", "antigravity")
 	if err := os.MkdirAll(filepath.Dir(realBin), 0o700); err != nil {
 		t.Fatal(err)
@@ -465,6 +468,9 @@ func TestResolveAgyBinaryPathUnwrapsHomebrewAndShellWrappers(t *testing.T) {
 
 func TestResolveAgyBinaryPathUnwrapsWindowsCmdShim(t *testing.T) {
 	dir := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
 	realExe := filepath.Join(dir, "bin", "agy.exe")
 	if err := os.MkdirAll(filepath.Dir(realExe), 0o700); err != nil {
 		t.Fatal(err)
